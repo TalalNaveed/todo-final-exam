@@ -1,0 +1,73 @@
+name: Helm E2E (MongoDB + Web)
+
+# Spins up a real (ephemeral) Kubernetes cluster with kind, installs the Helm
+# chart, and verifies the web app can read/write to the MongoDB StatefulSet.
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  helm-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build app image
+        run: docker build -t talalnaveed/todo-app:v1 ./code
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: todo-e2e
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+
+      - name: Load image into the cluster
+        run: kind load docker-image talalnaveed/todo-app:v1 --name todo-e2e
+
+      - name: Helm install
+        run: helm install todo ./charts/todo --set web.image.pullPolicy=IfNotPresent
+
+      - name: Wait for MongoDB to be ready
+        run: kubectl wait --for=condition=ready pod -l app.kubernetes.io/component=mongodb --timeout=240s
+
+      - name: Verify the MongoDB PVC is bound
+        run: |
+          kubectl get pvc -l app.kubernetes.io/component=mongodb
+          kubectl wait --for=jsonpath='{.status.phase}'=Bound pvc -l app.kubernetes.io/component=mongodb --timeout=120s
+
+      - name: Restart web pods now that MongoDB is up
+        run: kubectl delete pod -l app.kubernetes.io/component=web --ignore-not-found
+
+      - name: Wait for the web app to be ready
+        run: kubectl wait --for=condition=available deploy -l app.kubernetes.io/component=web --timeout=300s
+
+      - name: Smoke test — write a task through the app into MongoDB
+        run: |
+          kubectl port-forward svc/todo-web 8080:80 >/tmp/pf.log 2>&1 &
+          PF_PID=$!
+          sleep 5
+          # POST writes a task document to MongoDB
+          curl -sf -X POST -d "taskName=ci-e2e-task" http://localhost:8080/addTask
+          # GET reads it back from MongoDB and renders it
+          BODY=$(curl -sf http://localhost:8080/)
+          kill $PF_PID || true
+          if echo "$BODY" | grep -q "ci-e2e-task"; then
+            echo "PASS: task persisted in MongoDB and rendered by the app"
+          else
+            echo "FAIL: task was not found after write"
+            exit 1
+          fi
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get all,pvc,secret -o wide || true
+          kubectl describe pods || true
+          echo "----- web logs -----"; kubectl logs -l app.kubernetes.io/component=web --tail=60 || true
+          echo "----- mongodb logs -----"; kubectl logs -l app.kubernetes.io/component=mongodb --tail=60 || true
