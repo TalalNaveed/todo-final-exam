@@ -1,0 +1,80 @@
+# Default values for the todo chart.
+
+nameOverride: ""
+fullnameOverride: ""
+
+# ---------------------------------------------------------------------------
+# Web application (Node.js To-Do app)
+# ---------------------------------------------------------------------------
+web:
+  image:
+    repository: talalnaveed/todo-app
+    tag: "v1"
+    pullPolicy: IfNotPresent
+
+  # Deployment starts at 2 replicas (matches HPA minReplicas).
+  replicaCount: 2
+
+  # Port the Node.js app listens on (process.env.PORT || 3000).
+  containerPort: 3000
+
+  # Non-sensitive env vars injected into the app container.
+  env:
+    environment: development
+    databaseName: azure-todo-app
+
+  service:
+    type: ClusterIP
+    port: 80          # Service port 80 -> targetPort (containerPort 3000)
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 500Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+
+# ---------------------------------------------------------------------------
+# MongoDB (stateful)
+# ---------------------------------------------------------------------------
+mongodb:
+  image:
+    repository: mongo
+    tag: "6.0"
+    pullPolicy: IfNotPresent
+
+  # Credentials are written to a Secret and injected as env vars.
+  auth:
+    username: admin
+    password: "Passw0rd123"
+
+  service:
+    port: 27017
+
+  persistence:
+    size: 1Gi
+    # storageClassName: ""   # leave empty to use the cluster default StorageClass
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# ---------------------------------------------------------------------------
+# Ingress (exposes the web app)
+# ---------------------------------------------------------------------------
+ingress:
+  enabled: true
+  className: ""
+  host: todo.local
+  annotations: {}

@@ -1,0 +1,20 @@
+To-Do app deployed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+Web app:
+  Deployment : {{ include "todo.web.fullname" . }} (replicas: {{ .Values.web.replicaCount }})
+  Service    : {{ include "todo.web.fullname" . }} (ClusterIP {{ .Values.web.service.port }} -> {{ .Values.web.containerPort }})
+{{- if .Values.web.autoscaling.enabled }}
+  HPA        : {{ .Values.web.autoscaling.minReplicas }}-{{ .Values.web.autoscaling.maxReplicas }} replicas @ {{ .Values.web.autoscaling.targetCPUUtilizationPercentage }}% CPU
+{{- end }}
+
+MongoDB:
+  StatefulSet: {{ include "todo.mongodb.fullname" . }} (PVC {{ .Values.mongodb.persistence.size }})
+  Service    : {{ include "todo.mongodb.fullname" . }} (headless ClusterIP, port {{ .Values.mongodb.service.port }})
+
+Browse the app:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "todo.web.fullname" . }} 8080:{{ .Values.web.service.port }}
+  # then open http://localhost:8080
+{{- if .Values.ingress.enabled }}
+
+Ingress host: {{ .Values.ingress.host }}
+{{- end }}
